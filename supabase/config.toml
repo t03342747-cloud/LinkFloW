@@ -1,0 +1,4 @@
+project_id = "linkflow"
+
+[functions.moderate-post]
+verify_jwt = false
