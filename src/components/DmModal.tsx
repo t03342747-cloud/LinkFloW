@@ -102,7 +102,7 @@ export function DmModal({ initialPeerId, onClose, onOpenProfile }: Props) {
                       <span className="text-xs font-bold text-main truncate">{u.nickname}</span>
                       {isSupport && <BadgeCheck size={12} className="text-sky-400 shrink-0" />}
                       {unread > 0 && (
-                        <span className="ml-auto text-[10px] font-bold text-white rounded-full px-1.5 py-0.5" style={{ background: 'var(--user-accent, #3B82F6)' }}>{unread}</span>
+                        <span className="ml-auto text-[10px] font-bold text-white rounded-full px-1.5 py-0.5" style={{ background: 'var(--user-accent, var(--accent))' }}>{unread}</span>
                       )}
                     </div>
                     <div className="text-[11px] text-dim truncate">{last?.body ?? 'Начните диалог'}</div>
@@ -141,7 +141,7 @@ export function DmModal({ initialPeerId, onClose, onOpenProfile }: Props) {
                         <div
                           className="max-w-[85%] px-3.5 py-2 rounded-2xl text-sm leading-relaxed"
                           style={mine
-                            ? { background: 'var(--user-accent, #3B82F6)', color: '#fff' }
+                            ? { background: 'var(--user-accent, var(--accent))', color: '#fff' }
                             : { background: 'var(--card-hover)', color: 'var(--text)' }}
                         >
                           {m.body}

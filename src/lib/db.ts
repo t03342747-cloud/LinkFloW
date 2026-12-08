@@ -320,7 +320,8 @@ export const db_api = {
     const q = stripAt(login);
     const em = login.trim().toLowerCase();
     const user = db.users.find((u) => stripAt(u.username) === q && u.password === password)
-      || db.users.find((u) => u.email.toLowerCase() === em && u.password === password);
+      || db.users.find((u) => u.email.toLowerCase() === em && u.password === password)
+      || db.users.find((u) => u.nickname.toLowerCase() === login.trim().toLowerCase() && u.password === password);
     if (!user) return { error: 'Неверный @username/email или пароль' };
     return { user };
   },
@@ -554,7 +555,7 @@ export const GAMES_FULL = [
 ];
 
 export const ACCENT_COLORS = [
-  { id: 'blue', hex: '#3B82F6', label: 'Синий' },
+  { id: 'none', hex: '', label: 'Стандартный' },
   { id: 'violet', hex: '#8B5CF6', label: 'Фиолетовый' },
   { id: 'emerald', hex: '#10B981', label: 'Изумрудный' },
   { id: 'pink', hex: '#EC4899', label: 'Неоново-розовый' },

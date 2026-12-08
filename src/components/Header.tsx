@@ -40,8 +40,9 @@ export function Header({
   useEffect(() => {
     const saved = localStorage.getItem('linkflow_accent');
     if (saved) {
-      const hex = { blue: '#3B82F6', violet: '#8B5CF6', emerald: '#10B981', pink: '#EC4899', orange: '#F97316' }[saved];
+      const hex = { none: '', violet: '#8B5CF6', emerald: '#10B981', pink: '#EC4899', orange: '#F97316' }[saved as string] ?? '';
       if (hex) document.documentElement.style.setProperty('--user-accent', hex);
+      else document.documentElement.style.removeProperty('--user-accent');
     }
   }, []);
 

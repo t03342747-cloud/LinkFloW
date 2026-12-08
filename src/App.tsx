@@ -64,9 +64,11 @@ export default function App() {
   // применение настроек внешнего вида: акцент, компактность, анимации
   useEffect(() => {
     const apply = () => {
-      const accId = localStorage.getItem('linkflow_accent') || 'blue';
-      const hex = ({ blue: '#3B82F6', violet: '#8B5CF6', emerald: '#10B981', pink: '#EC4899', orange: '#F97316' } as Record<string, string>)[accId] ?? '#3B82F6';
-      document.documentElement.style.setProperty('--user-accent', hex);
+      const accId = localStorage.getItem('linkflow_accent') || 'none';
+      const hex = ({ none: '', violet: '#8B5CF6', emerald: '#10B981', pink: '#EC4899', orange: '#F97316' } as Record<string, string>)[accId] ?? '';
+      // «Стандартный» = монохром: убираем переопределение, работают базовые ч/б токены
+      if (hex) document.documentElement.style.setProperty('--user-accent', hex);
+      else document.documentElement.style.removeProperty('--user-accent');
       document.documentElement.classList.toggle('compact-cards', localStorage.getItem('linkflow_compact') === '1');
       document.documentElement.classList.toggle('no-anim', localStorage.getItem('linkflow_anim') === '0');
     };

@@ -20,7 +20,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
 
   const [compact, setCompactState] = useState(localStorage.getItem('linkflow_compact') === '1');
   const [anim, setAnim] = useState(localStorage.getItem('linkflow_anim') !== '0');
-  const [accent, setAccent] = useState(localStorage.getItem('linkflow_accent') || 'blue');
+  const [accent, setAccent] = useState(localStorage.getItem('linkflow_accent') || 'none');
   const [theme, setThemeState] = useState<'dark' | 'light'>(
     () => (localStorage.getItem('linkflow_theme') as 'dark' | 'light') || 'dark'
   );
@@ -33,8 +33,9 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
   const setAccentColor = (id: string) => {
     setAccent(id);
     localStorage.setItem('linkflow_accent', id);
-    const hex = ACCENT_COLORS.find((a) => a.id === id)?.hex ?? '#3B82F6';
-    document.documentElement.style.setProperty('--user-accent', hex);
+    const hex = ACCENT_COLORS.find((a) => a.id === id)?.hex ?? '';
+    if (hex) document.documentElement.style.setProperty('--user-accent', hex);
+    else document.documentElement.style.removeProperty('--user-accent');
     window.dispatchEvent(new CustomEvent('linkflow_accent_changed'));
   };
   const setCompact = (v: boolean) => {
@@ -210,7 +211,7 @@ function Toggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void 
   return (
     <button
       className="w-11 h-6 rounded-full relative transition-colors shrink-0"
-      style={{ background: on ? 'var(--user-accent, #3B82F6)' : 'var(--border)' }}
+      style={{ background: on ? 'var(--user-accent, var(--accent))' : 'var(--border)' }}
       onClick={() => onChange(!on)}
     >
       <span

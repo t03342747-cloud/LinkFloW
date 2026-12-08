@@ -236,7 +236,7 @@ function SupportTab({ me, refresh }: { me: User; refresh: () => void }) {
         <div className="flex-1 overflow-y-auto space-y-2 p-1">
           {messages.map((m) => (
             <div key={m.id} className={`flex ${m.from_id === me.id ? 'justify-end' : 'justify-start'}`}>
-              <div className="max-w-[85%] px-3 py-1.5 rounded-2xl text-xs" style={m.from_id === me.id ? { background: 'var(--user-accent, #3B82F6)', color: '#fff' } : { background: 'var(--card-hover)', color: 'var(--text)' }}>
+              <div className="max-w-[85%] px-3 py-1.5 rounded-2xl text-xs" style={m.from_id === me.id ? { background: 'var(--user-accent, var(--accent))', color: '#fff' } : { background: 'var(--card-hover)', color: 'var(--text)' }}>
                 {m.body}
               </div>
             </div>
