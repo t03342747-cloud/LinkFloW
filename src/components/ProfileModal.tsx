@@ -44,7 +44,7 @@ export function ProfileModal({ profile: initial, threads, comments, onClose, onO
 
   const presence = PRESENCE_META[profile.presence];
 
-  const saveCover = (image: string, darken: number): void => {
+  const saveCover = async (image: string, darken: number): Promise<void> => {
     const u = db_api.updateUser(profile.id, { cover_image: image, cover_darken: darken });
     if (u) {
       setProfileState(u);

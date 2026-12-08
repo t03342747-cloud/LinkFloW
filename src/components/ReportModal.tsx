@@ -30,8 +30,8 @@ export function ReportModal({ targetType, targetId, onClose }: { targetType: 'th
   };
 
   return (
-    <div className="fixed inset-0 z-[55] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" onClick={onClose}>
-      <div className="card-base modal-in w-full max-w-xs p-5" style={{ borderRadius: 18 }} onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-[55] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" onClick={(e) => { e.stopPropagation(); onClose(); }}>
+      <div className="card-base modal-in w-full max-w-xs p-5" style={{ borderRadius: 18 }} onClick={(e) => e.stopPropagation()} onClickCapture={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-4">
           <h3 className="font-bold text-main flex items-center gap-2 text-sm"><Flag size={15} className="text-red-400" /> Пожаловаться</h3>
           <button onClick={onClose} className="text-dim hover:text-main"><X size={18} /></button>

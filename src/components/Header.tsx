@@ -3,7 +3,7 @@ import { db_api } from '@/lib/db';
 import type { User } from '@/lib/db';
 import { useSession } from '@/lib/store';
 import { AuthModal } from './AuthModal';
-import { Link2, Sun, Moon, Wallet, User, LogOut, ShieldAlert, Settings, Mail } from 'lucide-react';
+import { Link2, Sun, Moon, Wallet, User as UserIcon, LogOut, ShieldAlert, Settings, Mail } from 'lucide-react';
 
 export function Header({
   onOpenProfile,
@@ -121,7 +121,7 @@ export function Header({
                         className="w-full flex items-center gap-2 px-3.5 py-2 text-sm text-dim hover:text-main transition-colors"
                         onClick={() => { setMenuOpen(false); onOpenProfile(); }}
                       >
-                        <User size={15} /> Профиль
+                        <UserIcon size={15} /> Профиль
                       </button>
                       <button
                         className="w-full flex items-center gap-2 px-3.5 py-2 text-sm text-dim hover:text-main transition-colors"

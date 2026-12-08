@@ -42,7 +42,7 @@ body {
 .text-main { color: var(--text); }
 .text-dim { color: var(--text-dim); }
 .border-soft { border-color: var(--border); }
-.text-accent { color: var(--accent); }
+.text-accent { color: var(--user-accent, var(--accent)); }
 .bg-accent { background: var(--accent); }
 .bg-accent-soft { background: var(--accent-soft); }
 
@@ -54,8 +54,8 @@ body {
 }
 
 .btn-accent {
-  background: var(--accent);
-  color: var(--accent-fg);
+  background: var(--user-accent, var(--accent));
+  color: #ffffff;
   border-radius: 12px;
   font-weight: 600;
   transition: opacity 0.2s ease, transform 0.15s ease;
@@ -75,9 +75,9 @@ body {
 }
 .chip:hover { color: var(--text); border-color: var(--text-dim); }
 .chip.active {
-  background: var(--accent);
-  color: var(--accent-fg);
-  border-color: var(--accent);
+  background: var(--user-accent, var(--accent));
+  color: #ffffff;
+  border-color: var(--user-accent, var(--accent));
 }
 
 .input-field {
@@ -162,3 +162,13 @@ body {
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
 ::-webkit-scrollbar-track { background: transparent; }
+
+/* отключение анимаций из настроек */
+html.no-anim *, html.no-anim *::before, html.no-anim *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* компактный режим карточек из настроек */
+html.compact-cards .feed-card { padding: 0.7rem !important; }
+html.compact-cards .card-base { border-radius: 12px; }

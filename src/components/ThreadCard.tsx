@@ -45,7 +45,7 @@ export function ThreadCard({
   const [reportOpen, setReportOpen] = useState(false);
 
   return (
-    <article className="card-base hover-lift p-4 cursor-pointer" onClick={onOpen}>
+    <article className="card-base hover-lift feed-card p-4 cursor-pointer" onClick={onOpen}>
       <div className="flex items-center gap-2 mb-2 flex-wrap">
         <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-accent-soft text-accent">{thread.game}</span>
         {premium && (
@@ -93,7 +93,7 @@ export function ThreadCard({
           </button>
           <button
             className={`flex items-center gap-1 text-xs px-2 py-1 rounded-lg transition-colors ${myVote === -1 ? 'text-red-400 bg-red-500/10' : 'text-dim hover:text-main'}`}
-            onClick={() => onVote(myVote === -1 ? 0 : -1)}
+            onClick={() => onVote(myVote === -1 ? 1 : -1)}
             title="Минус в карму"
           >
             <ThumbsDown size={12} />

@@ -61,6 +61,24 @@ export default function App() {
     loadAll();
     return onChange(loadAll);  }, [loadAll, profile?.id]);
 
+  // применение настроек внешнего вида: акцент, компактность, анимации
+  useEffect(() => {
+    const apply = () => {
+      const accId = localStorage.getItem('linkflow_accent') || 'blue';
+      const hex = ({ blue: '#3B82F6', violet: '#8B5CF6', emerald: '#10B981', pink: '#EC4899', orange: '#F97316' } as Record<string, string>)[accId] ?? '#3B82F6';
+      document.documentElement.style.setProperty('--user-accent', hex);
+      document.documentElement.classList.toggle('compact-cards', localStorage.getItem('linkflow_compact') === '1');
+      document.documentElement.classList.toggle('no-anim', localStorage.getItem('linkflow_anim') === '0');
+    };
+    apply();
+    window.addEventListener('linkflow_accent_changed', apply);
+    window.addEventListener('linkflow_settings_changed', apply);
+    return () => {
+      window.removeEventListener('linkflow_accent_changed', apply);
+      window.removeEventListener('linkflow_settings_changed', apply);
+    };
+  }, []);
+
   // фоновая ИИ-модерация: старейший pending каждые 48 секунд
   useEffect(() => {
     const tick = async () => {
