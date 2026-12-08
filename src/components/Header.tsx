@@ -1,14 +1,25 @@
 import { useEffect, useState } from 'react';
-import { Link2, Sun, Moon, Wallet, User, LogOut, ShieldAlert } from 'lucide-react';
+import { db_api, type User } from '@/lib/db';
 import { useSession } from '@/lib/store';
 import { AuthModal } from './AuthModal';
+import { Link2, Sun, Moon, Wallet, User, LogOut, ShieldAlert, Settings, Mail } from 'lucide-react';
 
 export function Header({
   onOpenProfile,
   onOpenAdmin,
+  onOpenDm,
+  onOpenSettings,
+  onOpenAuth,
+  unread,
+  pendingCount,
 }: {
   onOpenProfile: () => void;
   onOpenAdmin: () => void;
+  onOpenDm: () => void;
+  onOpenSettings: () => void;
+  onOpenAuth: () => void;
+  unread: number;
+  pendingCount: number;
 }) {
   const { profile, setProfile } = useSession();
   const [theme, setTheme] = useState<'dark' | 'light'>(
@@ -23,6 +34,15 @@ export function Header({
     document.querySelector('meta[name="theme-color"]')
       ?.setAttribute('content', theme === 'light' ? '#F8FAFC' : '#0B0D11');
   }, [theme]);
+
+  // Акцентный цвет из настроек
+  useEffect(() => {
+    const saved = localStorage.getItem('linkflow_accent');
+    if (saved) {
+      const hex = { blue: '#3B82F6', violet: '#8B5CF6', emerald: '#10B981', pink: '#EC4899', orange: '#F97316' }[saved];
+      if (hex) document.documentElement.style.setProperty('--user-accent', hex);
+    }
+  }, []);
 
   return (
     <>
@@ -47,6 +67,32 @@ export function Header({
               </div>
             )}
 
+            {profile && (
+              <button
+                className="relative p-2 rounded-xl border border-soft text-dim hover:text-main transition-colors"
+                onClick={onOpenDm}
+                aria-label="Личные сообщения"
+              >
+                <Mail size={16} />
+                {unread > 0 && (
+                  <span
+                    className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold text-white flex items-center justify-center"
+                    style={{ background: '#ef4444' }}
+                  >
+                    {unread > 9 ? '9+' : unread}
+                  </span>
+                )}
+              </button>
+            )}
+
+            <button
+              className="p-2 rounded-xl border border-soft text-dim hover:text-main transition-colors"
+              onClick={onOpenSettings}
+              aria-label="Настройки"
+            >
+              <Settings size={16} />
+            </button>
+
             <button
               className="p-2 rounded-xl border border-soft text-dim hover:text-main transition-colors"
               onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
@@ -61,15 +107,7 @@ export function Header({
                   className="flex items-center gap-2 pl-1 pr-2 py-1 rounded-full border border-soft bg-card hover:border-accent transition-all"
                   onClick={() => setMenuOpen(!menuOpen)}
                 >
-                  <span
-                    className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold text-white shrink-0"
-                    style={{
-                      background: profile.cosmetics?.nicknameGradient || 'var(--accent)',
-                      boxShadow: profile.cosmetics?.avatarFrame === 'neon' ? '0 0 8px 2px rgba(59,130,246,0.7)' : undefined,
-                    }}
-                  >
-                    {profile.nickname[0]?.toUpperCase()}
-                  </span>
+                  <AvatarMini profile={profile} />
                   <span className="text-xs font-semibold text-main hidden sm:block max-w-[90px] truncate">
                     {profile.nickname}
                   </span>
@@ -77,12 +115,23 @@ export function Header({
                 {menuOpen && (
                   <>
                     <div className="fixed inset-0 z-10" onClick={() => setMenuOpen(false)} />
-                    <div className="absolute right-0 mt-2 z-20 card-base py-1.5 w-44 shadow-xl" style={{ borderRadius: 14 }}>
+                    <div className="absolute right-0 mt-2 z-20 card-base py-1.5 w-52 shadow-xl menu-pop" style={{ borderRadius: 14 }}>
                       <button
                         className="w-full flex items-center gap-2 px-3.5 py-2 text-sm text-dim hover:text-main transition-colors"
                         onClick={() => { setMenuOpen(false); onOpenProfile(); }}
                       >
                         <User size={15} /> Профиль
+                      </button>
+                      <button
+                        className="w-full flex items-center gap-2 px-3.5 py-2 text-sm text-dim hover:text-main transition-colors"
+                        onClick={() => { setMenuOpen(false); onOpenDm(); }}
+                      >
+                        <Mail size={15} /> Сообщения
+                        {unread > 0 && (
+                          <span className="ml-auto text-[10px] font-bold text-white rounded-full px-1.5 py-0.5" style={{ background: '#ef4444' }}>
+                            {unread > 9 ? '9+' : unread}
+                          </span>
+                        )}
                       </button>
                       {profile.is_admin && (
                         <button
@@ -90,13 +139,24 @@ export function Header({
                           onClick={() => { setMenuOpen(false); onOpenAdmin(); }}
                         >
                           <ShieldAlert size={15} /> Модерация
+                          {pendingCount > 0 && (
+                            <span className="ml-auto text-[10px] font-bold text-white rounded-full px-1.5 py-0.5" style={{ background: '#ef4444' }}>
+                              {pendingCount}
+                            </span>
+                          )}
                         </button>
                       )}
                       <button
-                        className="w-full flex items-center gap-2 px-3.5 py-2 text-sm text-red-400 hover:text-red-300 transition-colors"
+                        className="w-full flex items-center gap-2 px-3.5 py-2 text-sm text-dim hover:text-main transition-colors"
+                        onClick={() => { setMenuOpen(false); onOpenSettings(); }}
+                      >
+                        <Settings size={15} /> Настройки
+                      </button>
+                      <button
+                        className="w-full flex items-center gap-2 px-3.5 py-2 text-sm text-red-400 hover:text-red-300 transition-colors border-t border-soft mt-1 pt-2"
                         onClick={() => { setProfile(null); setMenuOpen(false); }}
                       >
-                        <LogOut size={15} /> Выйти
+                        <LogOut size={15} /> Выйти из аккаунта
                       </button>
                     </div>
                   </>
@@ -114,3 +174,18 @@ export function Header({
     </>
   );
 }
+
+function AvatarMini({ profile }: { profile: User }) {
+  if (profile.avatar) {
+    return <img src={profile.avatar} alt="" className="w-7 h-7 rounded-full object-cover shrink-0" />;
+  }
+  return (
+    <span
+      className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold text-white shrink-0"
+      style={{ background: profile.cosmetics?.nicknameGradient || 'var(--accent)' }}
+    >
+      {profile.nickname[0]?.toUpperCase()}
+    </span>
+  );
+}
+

@@ -1,6 +1,8 @@
-import type { Thread } from '@/lib/types';
-import { MessageSquare, Clock3, Users, Pin } from 'lucide-react';
+import { useState } from 'react';
+import type { Thread, User } from '@/lib/db';
+import { MessageSquare, Clock3, Users, Pin, Bookmark, Flag, ThumbsUp, ThumbsDown } from 'lucide-react';
 import { Nickname } from './CommentTree';
+import { ReportModal } from './ReportModal';
 
 function timeAgo(iso: string) {
   const diff = Date.now() - new Date(iso).getTime();
@@ -24,30 +26,35 @@ export function ThreadCard({
   commentCount,
   onOpen,
   premium,
+  bookmarked,
+  score,
+  myVote,
+  onVote,
+  onBookmark,
 }: {
-  thread: Thread;
+  thread: Thread & { author?: User };
   commentCount: number;
   onOpen: () => void;
   premium: boolean;
+  bookmarked: boolean;
+  score: number;
+  myVote: 0 | 1 | -1;
+  onVote: (dir: 1 | -1) => void;
+  onBookmark: () => void;
 }) {
+  const [reportOpen, setReportOpen] = useState(false);
+
   return (
-    <article
-      className="card-base hover-lift p-4 cursor-pointer"
-      onClick={onOpen}
-    >
+    <article className="card-base hover-lift p-4 cursor-pointer" onClick={onOpen}>
       <div className="flex items-center gap-2 mb-2 flex-wrap">
-        <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-accent-soft text-accent">
-          {thread.game}
-        </span>
+        <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-accent-soft text-accent">{thread.game}</span>
         {premium && (
           <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-yellow-400/15 text-yellow-500 flex items-center gap-1">
             <Pin size={10} /> Premium
           </span>
         )}
         {thread.status === 'pending' && (
-          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-yellow-500/10 text-yellow-500">
-            На проверке
-          </span>
+          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-yellow-500/10 text-yellow-500">На проверке</span>
         )}
         <span className="text-[11px] text-dim flex items-center gap-1 ml-auto">
           <Clock3 size={10} /> {timeAgo(thread.created_at)}
@@ -57,9 +64,7 @@ export function ThreadCard({
       <h3 className="font-bold text-main leading-snug mb-1.5">{thread.title}</h3>
       <p className="text-sm text-dim line-clamp-2 leading-relaxed mb-3">{thread.body}</p>
 
-      {thread.image && (
-        <img src={thread.image} alt="" className="rounded-xl max-h-48 object-cover mb-3 w-full" />
-      )}
+      {thread.image && <img src={thread.image} alt="" className="rounded-xl max-h-48 object-cover mb-3 w-full" />}
 
       {thread.section === 'teammates' && (
         <div className="flex flex-wrap gap-1.5 mb-3">
@@ -76,13 +81,45 @@ export function ThreadCard({
         </div>
       )}
 
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <Nickname profile={thread.author} />
-        <span className="text-xs text-dim flex items-center gap-1.5">
-          <Users size={13} className={thread.section === 'teammates' ? 'text-accent' : ''} />
-          <MessageSquare size={13} /> {commentCount} {plural(commentCount)}
-        </span>
+        <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+          <button
+            className={`flex items-center gap-1 text-xs px-2 py-1 rounded-lg transition-colors ${myVote === 1 ? 'text-emerald-400 bg-emerald-500/10' : 'text-dim hover:text-main'}`}
+            onClick={() => onVote(myVote === 1 ? 0 : 1)}
+            title="Плюс в карму"
+          >
+            <ThumbsUp size={12} /> {score}
+          </button>
+          <button
+            className={`flex items-center gap-1 text-xs px-2 py-1 rounded-lg transition-colors ${myVote === -1 ? 'text-red-400 bg-red-500/10' : 'text-dim hover:text-main'}`}
+            onClick={() => onVote(myVote === -1 ? 0 : -1)}
+            title="Минус в карму"
+          >
+            <ThumbsDown size={12} />
+          </button>
+          <button
+            className={`p-1.5 rounded-lg transition-colors ${bookmarked ? 'text-yellow-400' : 'text-dim hover:text-main'}`}
+            onClick={onBookmark}
+            title="Сохранить в закладки"
+          >
+            <Bookmark size={14} fill={bookmarked ? 'currentColor' : 'none'} />
+          </button>
+          <button
+            className="p-1.5 rounded-lg text-dim hover:text-red-400 transition-colors"
+            onClick={() => setReportOpen(true)}
+            title="Пожаловаться"
+          >
+            <Flag size={14} />
+          </button>
+          <span className="text-xs text-dim flex items-center gap-1.5">
+            <Users size={13} className={thread.section === 'teammates' ? 'text-accent' : ''} />
+            <MessageSquare size={13} /> {commentCount} {plural(commentCount)}
+          </span>
+        </div>
       </div>
+
+      {reportOpen && <ReportModal targetType="thread" targetId={thread.id} onClose={() => setReportOpen(false)} />}
     </article>
   );
 }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { supabase } from '@/lib/supabase';
+import { db_api, SUPPORT_USER_ID, type User, type Thread, type Comment } from '@/lib/db';
 import { useSession, useUI } from '@/lib/store';
-import type { Comment, Profile, Section, Thread } from '@/lib/types';
+import type { Section } from '@/lib/types';
 import { Header } from '@/components/Header';
 import { WalletWidget } from '@/components/WalletWidget';
 import { ThreadCard } from '@/components/ThreadCard';
@@ -9,15 +9,20 @@ import { ThreadModal } from '@/components/ThreadModal';
 import { NewThreadModal } from '@/components/NewThreadModal';
 import { ProfileModal } from '@/components/ProfileModal';
 import { AuthModal } from '@/components/AuthModal';
+import { SettingsModal } from '@/components/SettingsModal';
+import { DmModal } from '@/components/DmModal';
+import { AdminModal } from '@/components/AdminModal';
+import { RulesGate } from '@/components/RulesGate';
 import { Toasts } from '@/components/Toasts';
 import { RULES, GAMES } from '@/lib/types';
-import { MessageSquare, Users, ScrollText, Plus, ShieldAlert, Check, Trash2, Scroll } from 'lucide-react';
+import { MessageSquare, Users, ScrollText, Plus, Search, Bookmark, MessageCircle } from 'lucide-react';
 
-type Tab = Section | 'rules';
+type Tab = Section | 'rules' | 'bookmarks';
+type Sort = 'new' | 'day' | 'noanswers';
 type View =
   | { v: 'feed' }
   | { v: 'thread'; thread: Thread }
-  | { v: 'profile'; profile: Profile }
+  | { v: 'profile'; profile: User }
   | { v: 'admin' };
 
 export default function App() {
@@ -25,39 +30,39 @@ export default function App() {
   const { pushToast } = useUI();
   const [tab, setTab] = useState<Tab>('chat');
   const [gameFilter, setGameFilter] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [sort, setSort] = useState<Sort>('new');
   const [threads, setThreads] = useState<Thread[]>([]);
   const [comments, setComments] = useState<Comment[]>([]);
-  const [profiles, setProfiles] = useState<Map<string, Profile>>(new Map());
+  const [profiles, setProfiles] = useState<Map<string, User>>(new Map());
   const [view, setView] = useState<View>({ v: 'feed' });
   const [loading, setLoading] = useState(true);
   const [newThreadOpen, setNewThreadOpen] = useState(false);
+  const [dmOpen, setDmOpen] = useState<false | { peerId?: string }>(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [rulesAccepted, setRulesAccepted] = useState(true);
+  const [unread, setUnread] = useState(0);
 
-  const loadAll = useCallback(async () => {
-    const [tRes, cRes, pRes] = await Promise.all([
-      supabase.from('threads').select('*').order('created_at', { ascending: false }),
-      supabase.from('comments').select('*').order('created_at', { ascending: true }),
-      supabase.from('profiles').select('*'),
-    ]);
-    if (tRes.data) setThreads(tRes.data as Thread[]);
-    if (cRes.data) setComments(cRes.data as Comment[]);
-    if (pRes.data) {
-      const map = new Map<string, Profile>();
-      for (const p of pRes.data as Profile[]) map.set(p.id, p);
-      setProfiles(map);
-    }
+  const loadAll = useCallback(() => {
+    const db = db_api.all();
+    setThreads([...db.threads]);
+    setComments([...db.comments]);
+    const map = new Map<string, User>();
+    for (const u of db.users) map.set(u.id, u);
+    setProfiles(map);
+    setUnread(profile ? db_api.unreadCount(profile.id) : 0);
     setLoading(false);
-  }, []);
+  }, [profile]);
 
-  useEffect(() => { loadAll(); }, [loadAll]);
-
-  // listen for moderation results to refresh statuses
   useEffect(() => {
-    const handler = () => { loadAll(); refreshProfile(); };
-    window.addEventListener('linkflow_moderated', handler);
-    return () => window.removeEventListener('linkflow_moderated', handler);
-  }, [loadAll, refreshProfile]);
+    const uid = profile?.id ?? localStorage.getItem('linkflow_rules_guest');
+    setRulesAccepted(uid ? db_api.rulesAccepted(uid) : false);
+    loadAll();
+    return db_api.onChange(loadAll);
+  }, [loadAll, profile?.id]);
 
-  // background AI moderation queue processor: oldest pending first, every 48s
+  // фоновая ИИ-модерация: старейший pending каждые 48 секунд
   useEffect(() => {
     const tick = async () => {
       const pendingThreads = threads.filter((t) => t.status === 'pending');
@@ -73,47 +78,87 @@ export default function App() {
       try {
         const resp = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/moderate-post`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}` },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ text }),
         });
         const json = await resp.json().catch(() => null);
         const verdict: string = json?.verdict ?? 'error';
         if (verdict === 'ok') {
-          await supabase.from(isThread ? 'threads' : 'comments').update({ status: 'approved' }).eq('id', oldest.id);
+          if (isThread) db_api.updateThread(oldest.id, { status: 'approved' });
+          else db_api.updateComment(oldest.id, { status: 'approved' });
         } else {
-          await supabase.from(isThread ? 'threads' : 'comments').update({ status: 'hidden' }).eq('id', oldest.id);
+          // скрыть и отправить ЛС от Техподдержки
+          if (isThread) db_api.updateThread(oldest.id, { status: 'hidden' });
+          else db_api.updateComment(oldest.id, { status: 'hidden' });
+          const author = db_api.all().users.find((u) => u.id === oldest.author_id);
+          if (author) {
+            const themeName = isThread ? (oldest as Thread).title : 'ваш комментарий';
+            db_api.sendDm(
+              SUPPORT_USER_ID,
+              author.id,
+              `Привет! Твоё сообщение в теме "${themeName}" скрыто на проверку, так как система обнаружила в нём злые слова / нарушение правил. Пожалуйста, общайся дружелюбнее, чтобы не получить бан`
+            );
+          }
         }
-        await supabase.from('moderation_log').insert({
-          post_type: isThread ? 'thread' : 'comment', post_id: oldest.id, verdict,
-        });
-        loadAll();
+        db_api.addModLog(isThread ? 'thread' : 'comment', oldest.id, verdict);
       } catch {
-        // network error: leave pending for the next cycle
+        // сетевая ошибка: пост остаётся в очереди
       }
     };
     const iv = setInterval(tick, 48_000);
     return () => clearInterval(iv);
-  }, [threads, comments, loadAll]);
+  }, [threads, comments]);
 
-  const withAuthor = (t: Thread): Thread => ({ ...t, author: profiles.get(t.author_id) });
+  const withAuthor = (t: Thread): Thread & { author?: User } => ({ ...t, author: profiles.get(t.author_id) });
+  const withAuthorC = (c: Comment): Comment & { author?: User } => ({ ...c, author: profiles.get(c.author_id) });
+
+  const pendingCount = useMemo(
+    () => threads.filter((t) => t.status !== 'approved').length
+      + comments.filter((c) => c.status !== 'approved').length
+      + db_api.all().reports.filter((r) => !r.resolved).length,
+    [threads, comments]
+  );
 
   const visibleThreads = useMemo(() => {
     const me = profile;
-    return threads
+    let list = threads
       .filter((t) => t.status === 'approved' || (me && (t.author_id === me.id || me.is_admin)))
-      .filter((t) => t.section === tab)
-      .filter((t) => !gameFilter || t.game === gameFilter)
-      .sort((a, b) => {
-        const aPrem = profiles.get(a.author_id)?.purchases.includes('premium') ? 1 : 0;
-        const bPrem = profiles.get(b.author_id)?.purchases.includes('premium') ? 1 : 0;
-        if (aPrem !== bPrem) return bPrem - aPrem;
-        return +new Date(b.created_at) - +new Date(a.created_at);
-      })
-      .map(withAuthor);
-  }, [threads, tab, gameFilter, profiles, profile]);
+      .filter((t) => (tab === 'bookmarks' ? me?.bookmarks.includes(t.id) : t.section === tab))
+      .filter((t) => !gameFilter || t.game === gameFilter);
+    if (search.trim()) {
+      const q = search.trim().toLowerCase();
+      const uq = q.replace(/^@/, '');
+      list = list.filter((t) => {
+        const a = profiles.get(t.author_id);
+        return (
+          t.title.toLowerCase().includes(q)
+          || t.body.toLowerCase().includes(q)
+          || t.game.toLowerCase().includes(q)
+          || (a && (a.nickname.toLowerCase().includes(q) || a.username.toLowerCase().includes(uq)))
+        );
+      });
+    }
+    return list.sort((a, b) => {
+      const aPrem = profiles.get(a.author_id)?.purchases.includes('premium') ? 1 : 0;
+      const bPrem = profiles.get(b.author_id)?.purchases.includes('premium') ? 1 : 0;
+      if (aPrem !== bPrem) return bPrem - aPrem;
+      if (sort === 'day') {
+        const dayAgo = Date.now() - 86_400_000;
+        const inDay = (t: Thread) => new Date(t.created_at).getTime() > dayAgo;
+        const score = (t: Thread) => t.upvotes.length - t.downvotes.length + comments.filter((c) => c.thread_id === t.id).length * 2;
+        if (inDay(a) !== inDay(b)) return inDay(a) ? -1 : 1;
+        return score(b) - score(a) || +new Date(b.created_at) - +new Date(a.created_at);
+      }
+      if (sort === 'noanswers') {
+        const cnt = (t: Thread) => comments.filter((c) => c.thread_id === t.id).length;
+        return cnt(a) - cnt(b) || +new Date(b.created_at) - +new Date(a.created_at);
+      }
+      return +new Date(b.created_at) - +new Date(a.created_at);
+    }).map(withAuthor);
+  }, [threads, comments, tab, gameFilter, profiles, profile, search, sort]);
 
   const pendingPosts = useMemo(
-    () => threads.filter((t) => t.status === 'pending' || t.status === 'hidden').map(withAuthor),
+    () => threads.filter((t) => t.status !== 'approved').map(withAuthor),
     [threads, profiles]
   );
 
@@ -122,21 +167,40 @@ export default function App() {
     [comments]
   );
 
-  const openProfile = (p: Profile) => setView({ v: 'profile', profile: p });
+  const openProfile = (p: User) => setView({ v: 'profile', profile: p });
   const closeView = () => setView({ v: 'feed' });
 
   const tabs: { id: Tab; label: string; icon: any }[] = [
     { id: 'chat', label: 'Общение', icon: MessageSquare },
     { id: 'teammates', label: 'Поиск тиммейтов', icon: Users },
+    { id: 'bookmarks', label: 'Закладки', icon: Bookmark },
     { id: 'rules', label: 'Правила', icon: ScrollText },
   ];
 
   return (
     <div className="min-h-screen bg-app">
-      <Header onOpenProfile={() => profile && openProfile(profile)} onOpenAdmin={() => setView({ v: 'admin' })} />
+      {!rulesAccepted && (
+        <RulesGate
+          onAccept={() => {
+            const uid = profile?.id ?? 'guest';
+            localStorage.setItem('linkflow_rules_guest', 'guest');
+            db_api.acceptRules(uid);
+            setRulesAccepted(true);
+          }}
+        />
+      )}
+
+      <Header
+        onOpenProfile={() => profile && openProfile(profile)}
+        onOpenAdmin={() => setView({ v: 'admin' })}
+        onOpenDm={() => setDmOpen({})}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenAuth={() => setAuthOpen(true)}
+        unread={unread}
+        pendingCount={profile?.is_admin ? pendingCount : 0}
+      />
 
       <main className="max-w-6xl mx-auto px-4 py-5">
-        {/* section tabs */}
         <div className="flex gap-2 mb-4 overflow-x-auto pb-1">
           {tabs.map((t) => (
             <button
@@ -151,7 +215,23 @@ export default function App() {
 
         {tab !== 'rules' && (
           <>
-            {/* game chips */}
+            <div className="flex gap-2 mb-3">
+              <div className="relative flex-1 max-w-md">
+                <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-dim" />
+                <input
+                  className="input-field pl-10 pr-3.5 py-2.5 text-sm"
+                  placeholder="Поиск тем, текста, тегов, @username…"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+              </div>
+              <select className="input-field px-3 py-2.5 text-sm w-auto" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
+                <option value="new">Свежее</option>
+                <option value="day">Популярное за день</option>
+                <option value="noanswers">Без ответов</option>
+              </select>
+            </div>
+
             <div className="flex gap-1.5 overflow-x-auto pb-2 mb-5">
               <button className={`chip px-3 py-1.5 text-xs ${gameFilter === null ? 'active' : ''}`} onClick={() => setGameFilter(null)}>
                 Все игры
@@ -167,7 +247,7 @@ export default function App() {
               <div className="space-y-3 min-w-0">
                 <button
                   className="btn-accent w-full sm:w-auto px-5 py-2.5 text-sm flex items-center justify-center gap-2"
-                  onClick={() => (profile ? setNewThreadOpen(true) : pushToast({ kind: 'error', title: 'Сначала войдите', body: 'Регистрация занимает 10 секунд' }))}
+                  onClick={() => (profile ? setNewThreadOpen(true) : setAuthOpen(true))}
                 >
                   <Plus size={16} />
                   {tab === 'teammates' ? 'Найти тиммейтов' : 'Создать тему'}
@@ -177,15 +257,28 @@ export default function App() {
                   <div className="text-sm text-dim py-12 text-center">Загружаем форум…</div>
                 ) : visibleThreads.length === 0 ? (
                   <div className="text-sm text-dim py-12 text-center card-base">
-                    Тем пока нет — станьте первым!
+                    {tab === 'bookmarks' ? 'Закладок пока нет — жмите флажок «Сохранить» на темах.' : 'Тем пока нет — станьте первым!'}
                   </div>
                 ) : (
-                  visibleThreads.map((t) => (
+                  visibleThreads.map((t: any) => (
                     <ThreadCard
                       key={t.id}
                       thread={t}
                       commentCount={commentCount(t.id)}
                       premium={profiles.get(t.author_id)?.purchases.includes('premium') ?? false}
+                      bookmarked={profile?.bookmarks.includes(t.id) ?? false}
+                      score={t.upvotes.length - t.downvotes.length}
+                      myVote={profile ? (t.upvotes.includes(profile.id) ? 1 : t.downvotes.includes(profile.id) ? -1 : 0) : 0}
+                      onVote={(dir: 1 | -1) => {
+                        if (!profile) { setAuthOpen(true); return; }
+                        db_api.vote(profile.id, t.id, dir);
+                        refreshProfile();
+                      }}
+                      onBookmark={() => {
+                        if (!profile) { setAuthOpen(true); return; }
+                        db_api.toggleBookmark(profile.id, t.id);
+                        refreshProfile();
+                      }}
                       onOpen={() => setView({ v: 'thread', thread: t })}
                     />
                   ))
@@ -197,22 +290,21 @@ export default function App() {
                   <WalletWidget />
                 ) : (
                   <div className="card-base p-4 text-sm text-dim">
-                    Войдите, чтобы копить LinkPoints и получать ежедневные бонусы.
+                    Войдите, чтобы копить LinkPoints, получать XP и писать в ЛС.
                   </div>
                 )}
                 <div className="card-base p-4">
                   <div className="flex items-center gap-2 mb-2 text-sm font-bold text-main">
-                    <Scroll size={15} className="text-accent" /> Кратко о форуме
+                    <MessageCircle size={15} className="text-accent" /> Кратко о форуме
                   </div>
                   <p className="text-xs text-dim leading-relaxed">
-                    LinkFloW — сообщество геймеров: обсуждайте игры, ищите тиммейтов и копите LinkPoints за активность.
-                    Соблюдайте правила раздела «Правила».
+                    LinkFloW — сообщество геймеров: обсуждайте игры, ищите тиммейтов, копите LinkPoints и качайте уровень.
+                    Полные правила — в одноимённом разделе.
                   </p>
                 </div>
               </aside>
             </div>
 
-            {/* mobile wallet */}
             {profile && (
               <div className="lg:hidden mt-5">
                 <WalletWidget />
@@ -239,22 +331,28 @@ export default function App() {
         )}
       </main>
 
-      {/* views */}
       {view.v === 'thread' && view.thread && (
         <ThreadModal
-          thread={view.thread}
-          comments={comments}
+          thread={withAuthor(view.thread) as any}
+          comments={comments.map(withAuthorC) as any}
           onOpenProfile={openProfile}
           onClose={closeView}
         />
       )}
       {view.v === 'profile' && view.profile && (
-        <ProfileModal profile={view.profile} threads={threads} comments={comments} onClose={closeView} />
+        <ProfileModal
+          profile={profiles.get(view.profile.id) ?? view.profile}
+          threads={threads}
+          comments={comments}
+          onClose={closeView}
+          onOpenDm={(peerId: string) => setDmOpen({ peerId })}
+          onOpenProfile={openProfile}
+        />
       )}
       {view.v === 'admin' && profile?.is_admin && (
         <AdminModal
           threads={pendingPosts}
-          comments={comments.filter((c) => c.status === 'pending' || c.status === 'hidden').map((c: any) => ({ ...c, author: profiles.get(c.author_id) }))}
+          comments={comments.filter((c) => c.status !== 'approved').map(withAuthorC) as any}
           profiles={profiles}
           onClose={closeView}
         />
@@ -264,79 +362,18 @@ export default function App() {
         <NewThreadModal initialSection={tab === 'teammates' ? 'teammates' : 'chat'} onClose={() => { setNewThreadOpen(false); loadAll(); }} />
       )}
 
+      {dmOpen && profile && (
+        <DmModal
+          initialPeerId={dmOpen.peerId}
+          onClose={() => setDmOpen(false)}
+          onOpenProfile={openProfile}
+        />
+      )}
+
+      {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
+      {authOpen && <AuthModal onClose={() => setAuthOpen(false)} />}
+
       <Toasts />
-    </div>
-  );
-}
-
-function AdminModal({
-  threads, comments, profiles, onClose,
-}: {
-  threads: Thread[];
-  comments: Comment[];
-  profiles: Map<string, Profile>;
-  onClose: () => void;
-}) {
-  const { pushToast } = useUI();
-
-  const moderate = async (type: 'thread' | 'comment', id: string, approve: boolean) => {
-    await supabase.from(type === 'thread' ? 'threads' : 'comments')
-      .update({ status: approve ? 'approved' : 'hidden' })
-      .eq('id', id);
-    if (!approve) {
-      await supabase.from(type === 'thread' ? 'threads' : 'comments').delete().eq('id', id);
-    }
-    pushToast({ kind: 'info', title: approve ? 'Одобрено' : 'Удалено' });
-    window.dispatchEvent(new CustomEvent('linkflow_moderated', { detail: {} }));
-  };
-
-  return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm p-0 sm:p-4" onClick={onClose}>
-      <div className="card-base fade-up w-full max-w-2xl mx-auto my-0 sm:my-8 sm:rounded-[22px] rounded-none p-5 sm:p-6" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between mb-5">
-          <h2 className="text-lg font-extrabold text-main flex items-center gap-2">
-            <ShieldAlert size={20} className="text-yellow-500" /> Модерация (Админ)
-          </h2>
-          <button onClick={onClose} className="text-dim hover:text-main">Закрыть</button>
-        </div>
-
-        {threads.length === 0 && comments.length === 0 && (
-          <div className="text-sm text-dim py-10 text-center">Очередь пуста — все посты проверены.</div>
-        )}
-
-        <div className="space-y-4">
-          {threads.map((t) => (
-            <div key={t.id} className="card-base p-4">
-              <div className="text-[11px] font-bold text-yellow-500 mb-1.5">ТЕМА · {t.status === 'hidden' ? 'скрыта ИИ' : 'на проверке'}</div>
-              <div className="font-bold text-main text-sm">{t.title}</div>
-              <p className="text-xs text-dim mt-1 line-clamp-3">{t.body}</p>
-              <div className="flex gap-2 mt-3">
-                <button className="btn-accent px-4 py-1.5 text-xs flex items-center gap-1" onClick={() => moderate('thread', t.id, true)}>
-                  <Check size={13} /> Одобрить
-                </button>
-                <button className="px-4 py-1.5 text-xs rounded-xl border border-red-500/30 text-red-400 flex items-center gap-1" onClick={() => moderate('thread', t.id, false)}>
-                  <Trash2 size={13} /> Удалить
-                </button>
-              </div>
-            </div>
-          ))}
-          {comments.map((c) => (
-            <div key={c.id} className="card-base p-4">
-              <div className="text-[11px] font-bold text-yellow-500 mb-1.5">КОММЕНТАРИЙ · {c.status === 'hidden' ? 'скрыт ИИ' : 'на проверке'}</div>
-              <div className="text-xs text-dim">{profiles.get(c.author_id)?.nickname}</div>
-              <p className="text-sm text-main mt-1">{c.body}</p>
-              <div className="flex gap-2 mt-3">
-                <button className="btn-accent px-4 py-1.5 text-xs flex items-center gap-1" onClick={() => moderate('comment', c.id, true)}>
-                  <Check size={13} /> Одобрить
-                </button>
-                <button className="px-4 py-1.5 text-xs rounded-xl border border-red-500/30 text-red-400 flex items-center gap-1" onClick={() => moderate('comment', c.id, false)}>
-                  <Trash2 size={13} /> Удалить
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
     </div>
   );
 }

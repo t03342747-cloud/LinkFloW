@@ -1,6 +1,5 @@
 import { create } from 'zustand';
-import { supabase } from './supabase';
-import type { Profile } from './types';
+import { db_api, type User } from './db';
 
 interface Toast {
   id: number;
@@ -21,46 +20,21 @@ export const useUI = create<UIState>((set) => ({
   removeToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
 }));
 
-// ------------------------------------------------------------------
-// Session (local demo auth via profiles table)
-// ------------------------------------------------------------------
 interface SessionState {
-  profile: Profile | null;
-  setProfile: (p: Profile | null) => void;
-  refreshProfile: () => Promise<void>;
+  profile: User | null;
+  setProfile: (p: User | null) => void;
+  refreshProfile: () => void;
 }
 
-const SESSION_KEY = 'linkflow_session_profile';
-
-function loadLocal(): Profile | null {
-  try {
-    const raw = localStorage.getItem(SESSION_KEY);
-    return raw ? (JSON.parse(raw) as Profile) : null;
-  } catch {
-    return null;
-  }
-}
-
-async function fetchProfile(id: string): Promise<Profile | null> {
-  const { data, error } = await supabase.from('profiles').select('*').eq('id', id).maybeSingle();
-  if (error) return null;
-  return data as Profile;
-}
-
-export const useSession = create<SessionState>((set, get) => ({
-  profile: loadLocal(),
+export const useSession = create<SessionState>((set) => ({
+  profile: db_api.currentUser(),
   setProfile: (p) => {
     set({ profile: p });
-    if (p) localStorage.setItem(SESSION_KEY, JSON.stringify(p));
-    else localStorage.removeItem(SESSION_KEY);
+    db_api.setCurrent(p ? p.id : null);
+    if (p) window.dispatchEvent(new CustomEvent('linkflow_db_changed'));
   },
-  refreshProfile: async () => {
-    const cur = get().profile;
-    if (!cur) return;
-    const fresh = await fetchProfile(cur.id);
-    if (fresh) {
-      set({ profile: fresh });
-      localStorage.setItem(SESSION_KEY, JSON.stringify(fresh));
-    }
+  refreshProfile: () => {
+    const fresh = db_api.currentUser();
+    if (fresh) set({ profile: fresh });
   },
 }));

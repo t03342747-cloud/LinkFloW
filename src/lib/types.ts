@@ -1,59 +1,11 @@
 export type Section = 'chat' | 'teammates';
-export type PostStatus = 'pending' | 'approved' | 'hidden';
-
-export interface Profile {
-  id: string;
-  nickname: string;
-  avatar: string;
-  cover_image: string | null;
-  cover_darken: number;
-  status: 'new' | 'verified';
-  is_admin: boolean;
-  coins: number;
-  streak: number;
-  last_bonus_at: string | null;
-  last_post_at: string | null;
-  purchases: string[];
-  cosmetics: {
-    nicknameGradient?: string;
-    avatarFrame?: string;
-    badge?: string;
-  };
-  created_at: string;
-}
-
-export interface Thread {
-  id: string;
-  section: Section;
-  game: string;
-  title: string;
-  body: string;
-  image: string | null;
-  game_rank: string | null;
-  play_time: string | null;
-  microphone: string | null;
-  contact: string | null;
-  status: PostStatus;
-  author_id: string;
-  created_at: string;
-  author?: Profile;
-}
-
-export interface Comment {
-  id: string;
-  thread_id: string;
-  parent_id: string | null;
-  author_id: string;
-  body: string;
-  image: string | null;
-  status: PostStatus;
-  created_at: string;
-  author?: Profile;
-}
 
 export const GAMES = [
   'CS2', 'Dota 2', 'Valorant', 'Minecraft', 'Roblox', 'Brawl Stars',
   'Genshin Impact', 'Fortnite', 'Apex Legends', 'GTA V', 'PUBG', 'Rust',
+  'Standoff 2', 'League of Legends', 'Overwatch 2', 'Escape from Tarkov',
+  'War Thunder', 'World of Tanks / Мир Танков', 'Deadlock', 'Terraria',
+  'Among Us', 'Clash Royale', 'Zenless Zone Zero',
 ] as const;
 
 export const RULES: string[] = [
@@ -81,5 +33,5 @@ export const RULES: string[] = [
   'Споры с решениями модерации решаются только через обращение к администрации.',
   'Запрещено торговать аккаунтами, валютой и предметами за реальные деньги.',
   'Обход фильтра слов (звёздочки, замена букв) приравнивается к нарушению.',
-  'Незнание правил не освобождает от ответственности. Администрация вправе менять правила.',
+  'Незнание правил не освобождается от ответственности. Администрация вправе менять правила.',
 ];
