@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { db_api, SUPPORT_USER_ID, type User, type Thread, type Comment } from '@/lib/db';
+import { db_api, onChange, SUPPORT_USER_ID, type User, type Thread, type Comment } from '@/lib/db';
 import { useSession, useUI } from '@/lib/store';
 import type { Section } from '@/lib/types';
 import { Header } from '@/components/Header';
@@ -59,8 +59,7 @@ export default function App() {
     const uid = profile?.id ?? localStorage.getItem('linkflow_rules_guest');
     setRulesAccepted(uid ? db_api.rulesAccepted(uid) : false);
     loadAll();
-    return db_api.onChange(loadAll);
-  }, [loadAll, profile?.id]);
+    return onChange(loadAll);  }, [loadAll, profile?.id]);
 
   // фоновая ИИ-модерация: старейший pending каждые 48 секунд
   useEffect(() => {

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { db_api, type User } from '@/lib/db';
+import { db_api } from '@/lib/db';
+import type { User } from '@/lib/db';
 import { useSession } from '@/lib/store';
 import { AuthModal } from './AuthModal';
 import { Link2, Sun, Moon, Wallet, User, LogOut, ShieldAlert, Settings, Mail } from 'lucide-react';

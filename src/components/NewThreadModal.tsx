@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { supabase } from '@/lib/supabase';
+import { db_api, type Section } from '@/lib/db';
 import { useSession, useUI } from '@/lib/store';
-import { enqueueModeration, fileToDataUrl, validateImage } from './ReplyModal';
-import { GAMES, type Section } from '@/lib/types';
+import { fileToDataUrl, validateImage } from './ReplyModal';
+import { GAMES } from '@/lib/types';
 import { X, Image as ImageIcon, Trash2, Users, MessageSquare } from 'lucide-react';
 
 interface Props {
@@ -11,7 +11,7 @@ interface Props {
 }
 
 export function NewThreadModal({ initialSection, onClose }: Props) {
-  const { profile, setProfile, refreshProfile } = useSession();
+  const { profile, refreshProfile } = useSession();
   const { pushToast } = useUI();
   const [section, setSection] = useState<Section>(initialSection);
   const [game, setGame] = useState('');
@@ -43,24 +43,16 @@ export function NewThreadModal({ initialSection, onClose }: Props) {
     setImage(await fileToDataUrl(f));
   };
 
-  const submit = async () => {
+  const submit = () => {
     setError('');
-    if (!title.trim() || title.trim().length < 5) {
-      setError('Заголовок минимум 5 символов');
-      return;
-    }
-    if (!body.trim()) {
-      setError('Добавьте текст темы');
-      return;
-    }
+    if (!title.trim() || title.trim().length < 5) { setError('Заголовок минимум 5 символов'); return; }
+    if (!body.trim()) { setError('Добавьте текст темы'); return; }
     if (section === 'teammates' && (!game || !rank.trim() || !playTime.trim() || !contact.trim())) {
       setError('Заполните анкету: игра, ранг, время и связь');
       return;
     }
     if (waitLeft > 0) {
-      setError(verified
-        ? `Анти­спам: следующий пост через ${waitMin} мин`
-        : `Новичкам: 1 пост в 10 минут. Следующий через ${waitMin} мин`);
+      setError(verified ? `Анти­спам: следующий пост через ${waitMin} мин` : `Новичкам: 1 пост в 10 минут. Следующий через ${waitMin} мин`);
       return;
     }
     if (!verified && LINK_RE.test(body)) {
@@ -68,45 +60,36 @@ export function NewThreadModal({ initialSection, onClose }: Props) {
       return;
     }
     setBusy(true);
-    const { data, error: insErr } = await supabase
-      .from('threads')
-      .insert({
-        section,
-        game: game || 'Общение',
-        title: title.trim(),
-        body: body.trim(),
-        image,
-        game_rank: section === 'teammates' ? rank.trim() : null,
-        play_time: section === 'teammates' ? playTime.trim() : null,
-        microphone: section === 'teammates' ? mic : null,
-        contact: section === 'teammates' ? contact.trim() : null,
-        status: 'pending',
-        author_id: profile.id,
-      })
-      .select()
-      .single();
-    if (insErr || !data) {
-      setError('Не удалось создать тему');
-      setBusy(false);
-      return;
-    }
-    const { data: prof } = await supabase
-      .from('profiles')
-      .update({ coins: profile.coins + 5, last_post_at: new Date().toISOString() })
-      .eq('id', profile.id)
-      .select()
-      .single();
-    if (prof) setProfile(prof as any);
-    enqueueModeration('thread', (data as any).id, `${title.trim()}. ${body.trim()}`);
-    pushToast({ kind: 'info', title: 'Тема создана', body: '+5 LP · на проверке ИИ' });
-    await refreshProfile();
+    // авто-подстановка Discord/Telegram из настроек
+    const autoContact = !contact.trim() && (profile.discord || profile.telegram)
+      ? [profile.telegram && `TG: ${profile.telegram}`, profile.discord && `DS: ${profile.discord}`].filter(Boolean).join(', ')
+      : contact.trim();
+
+    db_api.addThread({
+      section,
+      game: game || 'Общение',
+      title: title.trim(),
+      body: body.trim(),
+      image,
+      game_rank: section === 'teammates' ? rank.trim() : null,
+      play_time: section === 'teammates' ? playTime.trim() : null,
+      microphone: section === 'teammates' ? mic : null,
+      contact: section === 'teammates' ? autoContact : null,
+      status: 'pending',
+      author_id: profile.id,
+    });
+    // XP за тему + ачивка «Тиммейт мечты» через саму анкету
+    db_api.addXp(profile.id, 25);
+    db_api.updateUser(profile.id, { coins: profile.coins + 5, last_post_at: new Date().toISOString() });
+    pushToast({ kind: 'info', title: 'Тема создана', body: '+5 LP · +25 XP · на проверке ИИ' });
+    refreshProfile();
     setBusy(false);
     onClose();
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4 overflow-y-auto" onClick={onClose}>
-      <div className="card-base fade-up w-full max-w-lg p-5 sm:rounded-[22px] rounded-b-none my-0 sm:my-8" onClick={(e) => e.stopPropagation()}>
+      <div className="card-base fade-up w-full max-w-lg p-5 sm:rounded-[22px] rounded-b-none my-0 sm:my-8 max-h-[92vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-4">
           <h3 className="font-bold text-main">Новая тема</h3>
           <button onClick={onClose} className="text-dim hover:text-main"><X size={18} /></button>
@@ -133,19 +116,14 @@ export function NewThreadModal({ initialSection, onClose }: Props) {
             {GAMES.map((g) => <option key={g} value={g}>{g}</option>)}
           </select>
 
-          <input className="input-field px-3.5 py-2.5 text-sm" placeholder="Заголовок темы"
-            value={title} onChange={(e) => setTitle(e.target.value)} />
-
-          <textarea className="input-field p-3 text-sm min-h-[110px] resize-none" placeholder="Текст темы…"
-            value={body} onChange={(e) => setBody(e.target.value)} />
+          <input className="input-field px-3.5 py-2.5 text-sm" placeholder="Заголовок темы" value={title} onChange={(e) => setTitle(e.target.value)} />
+          <textarea className="input-field p-3 text-sm min-h-[110px] resize-none" placeholder="Текст темы…" value={body} onChange={(e) => setBody(e.target.value)} />
 
           {section === 'teammates' && (
             <div className="space-y-3 p-3.5 rounded-2xl border border-soft bg-accent-soft/40 fade-up">
               <div className="text-xs font-bold text-accent">Анкета тиммейта</div>
-              <input className="input-field px-3.5 py-2.5 text-sm" placeholder="Ранг / Уровень (например, Divine 2)"
-                value={rank} onChange={(e) => setRank(e.target.value)} />
-              <input className="input-field px-3.5 py-2.5 text-sm" placeholder="Удобное время (18:00–22:00 МСК)"
-                value={playTime} onChange={(e) => setPlayTime(e.target.value)} />
+              <input className="input-field px-3.5 py-2.5 text-sm" placeholder="Ранг / Уровень (например, Divine 2)" value={rank} onChange={(e) => setRank(e.target.value)} />
+              <input className="input-field px-3.5 py-2.5 text-sm" placeholder="Удобное время (18:00–22:00 МСК)" value={playTime} onChange={(e) => setPlayTime(e.target.value)} />
               <div className="flex gap-2">
                 {(['Есть', 'Нет'] as const).map((m) => (
                   <button key={m}
@@ -155,8 +133,7 @@ export function NewThreadModal({ initialSection, onClose }: Props) {
                   </button>
                 ))}
               </div>
-              <input className="input-field px-3.5 py-2.5 text-sm" placeholder="Связь: Discord / Telegram / ID в игре"
-                value={contact} onChange={(e) => setContact(e.target.value)} />
+              <input className="input-field px-3.5 py-2.5 text-sm" placeholder={profile.discord || profile.telegram ? `Связь (пусто = ${profile.telegram || profile.discord})` : 'Связь: Discord / Telegram / ID в игре'} value={contact} onChange={(e) => setContact(e.target.value)} />
             </div>
           )}
 
@@ -172,10 +149,8 @@ export function NewThreadModal({ initialSection, onClose }: Props) {
           {error && <div className="text-xs text-red-400 bg-red-500/10 rounded-xl px-3 py-2">{error}</div>}
 
           <div className="flex items-center justify-between">
-            <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" hidden id="nt-file"
-              onChange={(e) => pickFile(e.target.files?.[0])} />
-            <button className="flex items-center gap-1.5 text-xs text-dim hover:text-accent transition-colors"
-              onClick={() => document.getElementById('nt-file')?.click()}>
+            <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" hidden id="nt-file" onChange={(e) => pickFile(e.target.files?.[0])} />
+            <button className="flex items-center gap-1.5 text-xs text-dim hover:text-accent transition-colors" onClick={() => document.getElementById('nt-file')?.click()}>
               <ImageIcon size={15} /> Прикрепить картинку
             </button>
             <button className="btn-accent px-5 py-2 text-sm" disabled={busy} onClick={submit}>

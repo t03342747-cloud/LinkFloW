@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
-import type { Comment, Profile } from '@/lib/types';
-import { Clock3, ChevronDown, MessageSquare } from 'lucide-react';
+import type { Comment, User } from '@/lib/db';
+import { Clock3, MessageSquare, Flag } from 'lucide-react';
+import { ReportModal } from './ReportModal';
 
 interface CommentWithAuthor extends Comment {
-  author?: Profile;
+  author?: User;
 }
 
 /** Curved L-shaped connector arrow pointing at the child card's left edge. */
@@ -45,8 +46,8 @@ export function Nickname({
   profile,
   onOpenProfile,
 }: {
-  profile?: Profile;
-  onOpenProfile?: (p: Profile) => void;
+  profile?: User;
+  onOpenProfile?: (p: User) => void;
 }) {
   if (!profile) return <span className="text-sm font-semibold text-dim">Гость</span>;
   const gradient = profile.cosmetics?.nicknameGradient;
@@ -66,8 +67,22 @@ export function Nickname({
   );
 }
 
-function Avatar({ profile, size = 32 }: { profile?: Profile; size?: number }) {
+function Avatar({ profile, size = 32 }: { profile?: User; size?: number }) {
   const neon = profile?.cosmetics?.avatarFrame === 'neon';
+  if (profile?.avatar) {
+    return (
+      <img
+        src={profile.avatar}
+        alt=""
+        className="rounded-full object-cover shrink-0"
+        style={{
+          width: size,
+          height: size,
+          boxShadow: neon ? '0 0 10px 2px rgba(255,255,255,0.5)' : undefined,
+        }}
+      />
+    );
+  }
   return (
     <span
       className="rounded-full flex items-center justify-center text-white font-bold shrink-0"
@@ -76,7 +91,7 @@ function Avatar({ profile, size = 32 }: { profile?: Profile; size?: number }) {
         height: size,
         fontSize: size * 0.4,
         background: profile?.cosmetics?.nicknameGradient || 'var(--accent)',
-        boxShadow: neon ? '0 0 10px 2px rgba(59,130,246,0.8)' : undefined,
+        boxShadow: neon ? '0 0 10px 2px rgba(255,255,255,0.5)' : undefined,
       }}
     >
       {profile?.nickname?.[0]?.toUpperCase() ?? '?'}
@@ -92,7 +107,7 @@ interface CommentNodeProps {
   highlightIds: Set<string>;
   onEnter: (id: string) => void;
   onLeave: () => void;
-  onOpenProfile: (p: Profile) => void;
+  onOpenProfile: (p: User) => void;
   onReply: (c: Comment) => void;
 }
 
@@ -100,6 +115,7 @@ function CommentNode({
   comment, replies, childrenMap, depth, highlightIds, onEnter, onLeave, onOpenProfile, onReply,
 }: CommentNodeProps) {
   const [collapsed, setCollapsed] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const childCount = countDescendants(comment.id, childrenMap);
 
   return (
@@ -127,6 +143,7 @@ function CommentNode({
           <div className="flex items-center gap-2 mb-1.5 flex-wrap">
             <Avatar profile={comment.author} size={24} />
             <Nickname profile={comment.author} onOpenProfile={onOpenProfile} />
+            {comment.author && <span className="text-[11px] text-dim">@{comment.author.username}</span>}
             {comment.author?.status === 'verified' && (
               <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-accent-soft text-accent font-semibold">
                 Проверенный
@@ -145,28 +162,31 @@ function CommentNode({
           {comment.image && (
             <img src={comment.image} alt="" className="mt-2 rounded-xl max-h-64 object-cover" />
           )}
-          <button
-            className="mt-2 text-xs text-dim hover:text-accent transition-colors flex items-center gap-1"
-            onClick={() => onReply(comment)}
-          >
-            <MessageSquare size={12} /> Ответить
-          </button>
+          <div className="mt-2 flex items-center gap-3">
+            <button
+              className="text-xs text-dim hover:text-accent transition-colors flex items-center gap-1"
+              onClick={() => onReply(comment)}
+            >
+              <MessageSquare size={12} /> Ответить
+            </button>
+            <button
+              className="text-xs text-dim hover:text-red-400 transition-colors flex items-center gap-1"
+              onClick={() => setReportOpen(true)}
+              title="Пожаловаться"
+            >
+              <Flag size={11} /> Пожаловаться
+            </button>
+          </div>
         </div>
       </div>
 
       {collapsed && childCount > 0 ? (
-        <button
-          className="ml-4 mt-1.5 chip px-3 py-1 text-xs"
-          onClick={() => setCollapsed(false)}
-        >
+        <button className="ml-4 mt-1.5 chip px-3 py-1 text-xs" onClick={() => setCollapsed(false)}>
           Развернуть ветку ({childCount} {plural(childCount)})
         </button>
       ) : (
         replies.length > 0 && (
-          <div
-            className="flex flex-col gap-2 mt-2"
-            style={{ paddingLeft: 'min(18px, 14px)' }}
-          >
+          <div className="flex flex-col gap-2 mt-2" style={{ paddingLeft: 'min(18px, 14px)' }}>
             {replies.map((r) => (
               <CommentNode
                 key={r.id}
@@ -184,6 +204,8 @@ function CommentNode({
           </div>
         )
       )}
+
+      {reportOpen && <ReportModal targetType="comment" targetId={comment.id} onClose={() => setReportOpen(false)} />}
     </div>
   );
 }
@@ -209,7 +231,7 @@ export function CommentTree({
   onReply,
 }: {
   comments: CommentWithAuthor[];
-  onOpenProfile: (p: Profile) => void;
+  onOpenProfile: (p: User) => void;
   onReply: (c: Comment) => void;
 }) {
   const [hoveredId, setHoveredId] = useState<string | null>(null);
@@ -231,7 +253,6 @@ export function CommentTree({
   const enter = (id: string) => {
     setHoveredId(id);
     const ids = new Set<string>([id]);
-    // collect descendants
     const stack = [id];
     while (stack.length) {
       const cur = stack.pop()!;
@@ -240,7 +261,6 @@ export function CommentTree({
         stack.push(child.id);
       }
     }
-    // collect ancestors
     const byId = new Map(comments.map((c) => [c.id, c]));
     let cur = byId.get(id);
     while (cur?.parent_id) {

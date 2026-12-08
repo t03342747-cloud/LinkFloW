@@ -1,9 +1,8 @@
-import { useRef, useState } from 'react';
-import { supabase } from '@/lib/supabase';
+import { useState } from 'react';
+import { db_api, type Comment, type Thread, type User } from '@/lib/db';
 import { useSession, useUI } from '@/lib/store';
-import { MODERATE_FN_URL } from '@/lib/supabase';
-import type { Comment, Thread } from '@/lib/types';
-import { X, Image as ImageIcon, Trash2 } from 'lucide-react';
+import { X, Image as ImageIcon, Trash2, Flag } from 'lucide-react';
+import { ReportModal } from './ReportModal';
 
 const MAX_FILE = 4 * 1024 * 1024;
 const LINK_RE = /https?:\/\/|www\.|\.(com|ru|net|org)\b/i;
@@ -23,30 +22,8 @@ export function validateImage(file: File, allowed = ['image/jpeg', 'image/png', 
   return null;
 }
 
-/** Enqueue a background AI moderation check for a published post. */
-export function enqueueModeration(postType: 'thread' | 'comment', postId: string, text: string) {
-  setTimeout(async () => {
-    try {
-      const resp = await fetch(MODERATE_FN_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text }),
-      });
-      const json = await resp.json().catch(() => null);
-      const verdict: string = json?.verdict ?? 'error';
-      const nextStatus = verdict === 'ok' ? 'approved' : 'hidden';
-      const table = postType === 'thread' ? 'threads' : 'comments';
-      await supabase.from(table).update({ status: nextStatus }).eq('id', postId);
-      await supabase.from('moderation_log').insert({ post_type: postType, post_id: postId, verdict });
-      window.dispatchEvent(new CustomEvent('linkflow_moderated', { detail: { postType, postId, status: nextStatus } }));
-    } catch {
-      await supabase.from('moderation_log').insert({ post_type: postType, post_id: postId, verdict: 'network_error' });
-    }
-  }, 0);
-}
-
 interface Props {
-  thread: Thread;
+  thread: Thread & { author?: User };
   parent: Comment | null;
   onClose: () => void;
 }
@@ -58,7 +35,7 @@ export function ReplyModal({ thread, parent, onClose }: Props) {
   const [image, setImage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const fileRef = useRef<HTMLInputElement>(null);
+  const [reportParent, setReportParent] = useState(false);
 
   if (!profile) return null;
 
@@ -78,16 +55,11 @@ export function ReplyModal({ thread, parent, onClose }: Props) {
     setImage(await fileToDataUrl(f));
   };
 
-  const submit = async () => {
+  const submit = () => {
     setError('');
-    if (!body.trim()) {
-      setError('Введите текст ответа');
-      return;
-    }
+    if (!body.trim()) { setError('Введите текст ответа'); return; }
     if (waitLeft > 0) {
-      setError(verified
-        ? `Анти­спам: следующий пост через ${waitMin} мин`
-        : `Новичкам: 1 пост в 10 минут. Следующий через ${waitMin} мин`);
+      setError(verified ? `Анти­спам: следующий пост через ${waitMin} мин` : `Новичкам: 1 пост в 10 минут. Следующий через ${waitMin} мин`);
       return;
     }
     if (!verified && LINK_RE.test(body)) {
@@ -95,33 +67,19 @@ export function ReplyModal({ thread, parent, onClose }: Props) {
       return;
     }
     setBusy(true);
-    const { data, error: insErr } = await supabase
-      .from('comments')
-      .insert({
-        thread_id: thread.id,
-        parent_id: parent?.id ?? null,
-        author_id: profile.id,
-        body: body.trim(),
-        image,
-        status: 'pending',
-      })
-      .select()
-      .single();
-    if (insErr || !data) {
-      setError('Не удалось отправить ответ');
-      setBusy(false);
-      return;
-    }
-    const { data: prof } = await supabase
-      .from('profiles')
-      .update({ coins: profile.coins + 2, last_post_at: new Date().toISOString() })
-      .eq('id', profile.id)
-      .select()
-      .single();
-    if (prof) useSession.getState().setProfile(prof as any);
-    enqueueModeration('comment', (data as Comment).id, body.trim());
-    pushToast({ kind: 'info', title: 'Ответ опубликован', body: '+2 LP · на проверке ИИ' });
-    await refreshProfile();
+    db_api.addComment({
+      thread_id: thread.id,
+      parent_id: parent?.id ?? null,
+      author_id: profile.id,
+      body: body.trim(),
+      image,
+      status: 'pending',
+    });
+    // XP за ответ
+    db_api.addXp(profile.id, 10);
+    db_api.updateUser(profile.id, { coins: profile.coins + 2, last_post_at: new Date().toISOString() });
+    pushToast({ kind: 'info', title: 'Ответ опубликован', body: '+2 LP · +10 XP · на проверке ИИ' });
+    refreshProfile();
     setBusy(false);
     onClose();
   };
@@ -130,14 +88,17 @@ export function ReplyModal({ thread, parent, onClose }: Props) {
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4" onClick={onClose}>
       <div className="card-base fade-up w-full max-w-lg p-5 sm:rounded-[22px] rounded-b-none" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-3">
-          <h3 className="font-bold text-main">
+          <h3 className="font-bold text-main text-sm sm:text-base">
             Ответ {parent ? 'на комментарий' : `в «${thread.title.slice(0, 30)}…»`}
           </h3>
           <button onClick={onClose} className="text-dim hover:text-main"><X size={18} /></button>
         </div>
         {parent && (
-          <div className="text-xs text-dim border-l-2 pl-2.5 mb-3 border-soft" style={{ borderColor: 'var(--accent)' }}>
-            {parent.body.slice(0, 120)}…
+          <div className="text-xs text-dim border-l-2 pl-2.5 mb-3 border-soft flex items-start justify-between gap-2" style={{ borderColor: 'var(--accent)' }}>
+            <span>{parent.body.slice(0, 120)}…</span>
+            <button className="text-dim hover:text-red-400 shrink-0" title="Пожаловаться" onClick={() => setReportParent(true)}>
+              <Flag size={12} />
+            </button>
           </div>
         )}
         <textarea
@@ -156,10 +117,12 @@ export function ReplyModal({ thread, parent, onClose }: Props) {
         )}
         {error && <div className="text-xs text-red-400 bg-red-500/10 rounded-xl px-3 py-2 mt-2">{error}</div>}
         <div className="flex items-center justify-between mt-3">
-          <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/gif,image/webp" hidden
-            onChange={(e) => pickFile(e.target.files?.[0])} />
+          <input
+            type="file" accept="image/jpeg,image/png,image/gif,image/webp" hidden id="rm-file"
+            onChange={(e) => pickFile(e.target.files?.[0])}
+          />
           <button className="flex items-center gap-1.5 text-xs text-dim hover:text-accent transition-colors"
-            onClick={() => fileRef.current?.click()}>
+            onClick={() => document.getElementById('rm-file')?.click()}>
             <ImageIcon size={15} /> Прикрепить картинку
           </button>
           <button className="btn-accent px-5 py-2 text-sm" disabled={busy} onClick={submit}>
@@ -167,6 +130,10 @@ export function ReplyModal({ thread, parent, onClose }: Props) {
           </button>
         </div>
       </div>
+
+      {reportParent && parent && (
+        <ReportModal targetType="comment" targetId={parent.id} onClose={() => setReportParent(false)} />
+      )}
     </div>
   );
 }

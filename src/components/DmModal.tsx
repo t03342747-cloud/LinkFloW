@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { db_api, SUPPORT_USER, SUPPORT_USER_ID, type User } from '@/lib/db';
+import { db_api, onChange, SUPPORT_USER, SUPPORT_USER_ID, type User } from '@/lib/db';
 import { useSession } from '@/lib/store';
 import { X, Search, Send, BadgeCheck } from 'lucide-react';
 
@@ -17,7 +17,7 @@ export function DmModal({ initialPeerId, onClose, onOpenProfile }: Props) {
   const [, force] = useState(0);
   const bottomRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => db_api.onChange(() => force((n) => n + 1)), []);
+  useEffect(() => onChange(() => force((n) => n + 1)), []);
 
   const me = profile as User;
   const db = db_api.all();
@@ -28,7 +28,7 @@ export function DmModal({ initialPeerId, onClose, onOpenProfile }: Props) {
   }, [peerId, db.users]);
 
   const dialogs = useMemo(() => {
-    const list = db.supportDialogs().filter((d) => d.userId !== me.id);
+    const list = db_api.supportDialogs().filter((d) => d.userId !== me.id);
     const regular = db.dms
       .filter((m) => m.from_id === me.id || m.to_id === me.id)
       .map((m) => (m.from_id === me.id ? m.to_id : m.from_id))

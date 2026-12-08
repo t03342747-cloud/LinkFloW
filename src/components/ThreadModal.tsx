@@ -1,20 +1,27 @@
 import { useState } from 'react';
-import type { Comment, Thread } from '@/lib/types';
+import { useSession } from '@/lib/store';
+import type { Comment, Thread, User } from '@/lib/db';
 import { CommentTree, Nickname } from './CommentTree';
 import { ReplyModal } from './ReplyModal';
-import { X, Clock3 } from 'lucide-react';
+import { ReportModal } from './ReportModal';
+import { Bookmark } from './Bookmark';
+import { X, Clock3, Bookmark as BookmarkIcon } from 'lucide-react';
 
 interface Props {
-  thread: Thread;
-  comments: Comment[];
-  onOpenProfile: (p: any) => void;
+  thread: Thread & { author?: User };
+  comments: (Comment & { author?: User })[];
+  onOpenProfile: (p: User) => void;
   onClose: () => void;
 }
 
 export function ThreadModal({ thread, comments, onOpenProfile, onClose }: Props) {
+  const { profile, refreshProfile } = useSession();
   const [replyTo, setReplyTo] = useState<Comment | null>(null);
   const [replyRoot, setReplyRoot] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const threadComments = comments.filter((c) => c.thread_id === thread.id && c.status !== 'hidden');
+
+  const bookmarked = profile?.bookmarks.includes(thread.id) ?? false;
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm p-0 sm:p-4" onClick={onClose}>
@@ -32,9 +39,19 @@ export function ThreadModal({ thread, comments, onOpenProfile, onClose }: Props)
           <button onClick={onClose} className="text-dim hover:text-main shrink-0"><X size={20} /></button>
         </div>
 
-        <div className="text-xs text-dim flex items-center gap-2 mb-4">
+        <div className="text-xs text-dim flex items-center gap-2 mb-4 flex-wrap">
           <Nickname profile={thread.author} onOpenProfile={onOpenProfile} />
           <span className="flex items-center gap-1"><Clock3 size={11} /> {new Date(thread.created_at).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+          <span className="flex items-center gap-2 ml-auto">
+            <Bookmark threadId={thread.id} />
+            <button
+              className="flex items-center gap-1 hover:text-red-400 transition-colors"
+              onClick={() => setReportOpen(true)}
+              title="Пожаловаться"
+            >
+              ⚑ Пожаловаться
+            </button>
+          </span>
         </div>
 
         <p className="text-sm leading-relaxed text-main whitespace-pre-line mb-4">{thread.body}</p>
@@ -59,25 +76,17 @@ export function ThreadModal({ thread, comments, onOpenProfile, onClose }: Props)
           </div>
         )}
 
-        <button
-          className="btn-accent w-full py-2.5 text-sm mb-5"
-          onClick={() => setReplyRoot(true)}
-        >
-          Написать ответ
+        <button className="btn-accent w-full py-2.5 text-sm mb-5" onClick={() => (profile ? setReplyRoot(true) : null)} disabled={!profile}>
+          {profile ? 'Написать ответ' : 'Войдите, чтобы ответить'}
         </button>
 
-        <h3 className="text-sm font-bold text-dim mb-3">
-          Ответы ({threadComments.length})
-        </h3>
-        <CommentTree comments={threadComments} onOpenProfile={onOpenProfile} onReply={(c) => setReplyTo(c)} />
+        <h3 className="text-sm font-bold text-dim mb-3">Ответы ({threadComments.length})</h3>
+        <CommentTree comments={threadComments} onOpenProfile={onOpenProfile} onReply={(c) => profile && setReplyTo(c)} />
       </div>
 
-      {replyRoot && (
-        <ReplyModal thread={thread} parent={null} onClose={() => setReplyRoot(false)} />
-      )}
-      {replyTo && (
-        <ReplyModal thread={thread} parent={replyTo} onClose={() => setReplyTo(null)} />
-      )}
+      {replyRoot && <ReplyModal thread={thread} parent={null} onClose={() => setReplyRoot(false)} />}
+      {replyTo && <ReplyModal thread={thread} parent={replyTo} onClose={() => setReplyTo(null)} />}
+      {reportOpen && <ReportModal targetType="thread" targetId={thread.id} onClose={() => setReportOpen(false)} />}
     </div>
   );
 }

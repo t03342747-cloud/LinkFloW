@@ -86,7 +86,7 @@ export function ThreadCard({
         <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
           <button
             className={`flex items-center gap-1 text-xs px-2 py-1 rounded-lg transition-colors ${myVote === 1 ? 'text-emerald-400 bg-emerald-500/10' : 'text-dim hover:text-main'}`}
-            onClick={() => onVote(myVote === 1 ? 0 : 1)}
+            onClick={() => onVote(myVote === 1 ? -1 : 1)}
             title="Плюс в карму"
           >
             <ThumbsUp size={12} /> {score}

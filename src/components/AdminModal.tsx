@@ -61,7 +61,7 @@ export function AdminModal({ threads, comments, profiles, onClose }: Props) {
     const oldest = threads[0] ?? comments[0];
     if (oldest) {
       try {
-        const text = 'title' in oldest ? `${oldest.title}. ${oldest.body}` : oldest.body;
+        const text = 'title' in oldest ? `${(oldest as Thread).title}. ${(oldest as Thread).body}` : (oldest as Comment).body;
         const resp = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/moderate-post`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -69,8 +69,7 @@ export function AdminModal({ threads, comments, profiles, onClose }: Props) {
         });
         const json = await resp.json().catch(() => null);
         const verdict: string = json?.verdict ?? 'error';
-        const type: 'thread' | 'comment' = 'title' in oldest ? 'thread' : 'comment';
-        if (verdict === 'ok') {
+        const type: 'thread' | 'comment' = 'title' in oldest ? 'thread' : 'comment';        if (verdict === 'ok') {
           if (type === 'thread') db_api.updateThread(oldest.id, { status: 'approved' });
           else db_api.updateComment(oldest.id, { status: 'approved' });
         } else {
@@ -202,7 +201,7 @@ function ReportCard({ report, profiles, onResolve }: { report: Report; profiles:
 
 function SupportTab({ me, refresh }: { me: User; refresh: () => void }) {
   const db = db_api.all();
-  const dialogs = db.supportDialogs().filter((d) => d.userId !== SUPPORT_USER_ID);
+  const dialogs = db_api.supportDialogs().filter((d) => d.userId !== SUPPORT_USER_ID);
   const [peerId, setPeerId] = useState<string | null>(dialogs[0]?.userId ?? null);
   const [text, setText] = useState('');
   const peer = db.users.find((u) => u.id === peerId) ?? null;
